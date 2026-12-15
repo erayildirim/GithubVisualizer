@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
 using backend.Models;
 using backend.Options;
 using Microsoft.Extensions.Options;
@@ -68,7 +70,7 @@ public sealed class GitHubService(
     public Task<LanguageStats> GetUserLanguageStatsAsync(string username, CancellationToken cancellationToken = default) =>
         cache.GetOrAddAsync(
             Key("languages", username),
-            () => BuildLanguageStatsAsync(username, cancellationToken),
+            () => BuildLanguageStatsAsync(username),
             stats => stats.IsPartial ? TimeSpan.FromMinutes(_options.PartialResultCacheMinutes) : DefaultTtl,
             cancellationToken);
 
@@ -84,6 +86,21 @@ public sealed class GitHubService(
             _ => DefaultTtl,
             cancellationToken);
 
+    public Task<ContributionCalendar> GetUserContributionsAsync(string username, int? year = null, CancellationToken cancellationToken = default)
+    {
+        // GraphQL has no anonymous access at all, unlike the REST endpoints everything else uses.
+        if (string.IsNullOrWhiteSpace(_options.Token))
+        {
+            throw new GitHubTokenRequiredException();
+        }
+
+        return cache.GetOrAddAsync(
+            Key($"contributions-{year?.ToString(CultureInfo.InvariantCulture) ?? "recent"}", username),
+            () => FetchContributionsAsync(username, year),
+            _ => DefaultTtl,
+            cancellationToken);
+    }
+
     public async Task<ApiRateLimit> GetRateLimitAsync(CancellationToken cancellationToken = default)
     {
         // Asking GitHub for the rate limit does not count against it, so this is never cached.
@@ -97,9 +114,11 @@ public sealed class GitHubService(
         };
     }
 
-    private async Task<LanguageStats> BuildLanguageStatsAsync(string username, CancellationToken cancellationToken)
+    // Takes no cancellation token on purpose: the result is shared, so the visitor who happened to ask first
+    // must not be able to cancel it for everyone else who is waiting.
+    private async Task<LanguageStats> BuildLanguageStatsAsync(string username)
     {
-        var repositories = await GetUserRepositoriesAsync(username, cancellationToken);
+        var repositories = await GetUserRepositoriesAsync(username);
 
         // Forks are someone else's code. Empty repositories and ones without a detected language
         // have no bytes to report, so skipping them saves a request each.
@@ -166,6 +185,59 @@ public sealed class GitHubService(
 
         return ToLanguageStats(totals, analyzed, eligible.Count);
     }
+
+    private async Task<ContributionCalendar> FetchContributionsAsync(string username, int? year)
+    {
+        var body = new
+        {
+            query = ContributionsQuery.Text,
+            variables = new
+            {
+                login = username,
+                from = year is null ? null : $"{year}-01-01T00:00:00Z",
+                to = year is null ? null : $"{year}-12-31T23:59:59Z",
+            },
+        };
+
+        var response = await client.Connection.Post<ContributionsQuery.Response>(
+            new Uri("graphql", UriKind.Relative), body, "application/json", "application/json");
+
+        // GraphQL reports failures inside a 200 response.
+        if (response.Body.Data?.User is not { } user)
+        {
+            var error = response.Body.Errors?.FirstOrDefault();
+            throw error?.Type switch
+            {
+                "NOT_FOUND" => new NotFoundException("User not found.", HttpStatusCode.NotFound),
+                "RATE_LIMITED" when response.HttpResponse?.ApiInfo?.RateLimit is { } limit => new GitHubRateLimitException(limit.Reset),
+                _ => new ApiException(error?.Message ?? "Empty GraphQL response.", HttpStatusCode.BadGateway),
+            };
+        }
+
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        return new ContributionCalendar
+        {
+            Year = year,
+            TotalContributions = user.Contributions.Calendar.Total,
+            Years = user.Contributions.Years,
+            Days = user.Contributions.Calendar.Weeks
+                .SelectMany(week => week.Days)
+                .Select(day => new ContributionDay(
+                    DateOnly.ParseExact(day.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), day.Count, ToLevel(day.Level)))
+                // The current year comes back through December 31.
+                .Where(day => day.Date <= today)
+                .ToList(),
+        };
+    }
+
+    private static int ToLevel(string level) => level switch
+    {
+        "FIRST_QUARTILE" => 1,
+        "SECOND_QUARTILE" => 2,
+        "THIRD_QUARTILE" => 3,
+        "FOURTH_QUARTILE" => 4,
+        _ => 0,
+    };
 
     private static LanguageStats ToLanguageStats(IReadOnlyDictionary<string, long> totals, int analyzed, int eligible)
     {

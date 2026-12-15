@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLanguages } from '../hooks/useGitHubData';
+import { useLanguages, useServerLacksToken } from '../hooks/useGitHubData';
 import { useI18n } from '../i18n/context';
 import { formatBytes, formatPercent } from '../lib/format';
 import { languageColor, NEUTRAL_COLOR } from '../lib/languageColors';
@@ -45,6 +45,7 @@ function LanguageListRow({ row, color, scale, name }: { row: LanguageRow; color:
 export function LanguagePanel({ username }: { username: string }) {
   const { t, locale } = useI18n();
   const query = useLanguages(username);
+  const serverLacksToken = useServerLacksToken();
   const [expanded, setExpanded] = useState(false);
   const title = t('languages.title');
 
@@ -106,6 +107,7 @@ export function LanguagePanel({ username }: { username: string }) {
         <div className="mt-3">
           <WarningNotice>
             {t('languages.coverage', { analyzed: stats.repositoriesAnalyzed, eligible: stats.repositoriesEligible })}
+            {serverLacksToken && ` ${t('languages.coverageHint')}`}
           </WarningNotice>
         </div>
       )}

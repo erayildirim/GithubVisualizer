@@ -2,6 +2,7 @@ import { useRepositories, useUserInfo } from '../hooks/useGitHubData';
 import { useI18n } from '../i18n/context';
 import type { GitHubUserInfo } from '../services/api';
 import { ActivityPanels } from './ActivityPanels';
+import { ContributionPanel } from './ContributionPanel';
 import { KpiRow, KpiSkeleton } from './KpiRow';
 import { LanguagePanel } from './LanguagePanel';
 import { ProfileCard, ProfileSkeleton } from './ProfileCard';
@@ -45,6 +46,8 @@ function DashboardBody({ username, profile }: { username: string; profile: GitHu
     <>
       {repositories.isPending && <KpiSkeleton />}
       {repositories.isSuccess && <KpiRow user={profile} repositories={repositories.data} />}
+
+      {profile.accountType === 'User' && <ContributionPanel username={username} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <LanguagePanel username={username} />

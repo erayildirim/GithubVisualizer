@@ -60,6 +60,21 @@ public class GitHubController(IGitHubService gitHubService) : ControllerBase
         CancellationToken cancellationToken) =>
         await gitHubService.GetUserActivityAsync(username, cancellationToken);
 
+    /// <summary>
+    /// Returns the daily contribution calendar shown on GitHub profiles, for the last 12 months or one calendar year.
+    /// Needs a GitHub token on the server, and only exists for users, not organizations.
+    /// </summary>
+    [HttpGet("user/{username}/contributions")]
+    [ProducesResponseType(typeof(ContributionCalendar), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status501NotImplemented)]
+    public async Task<ActionResult<ContributionCalendar>> GetUserContributions(
+        [FromRoute, RegularExpression(UsernamePattern, ErrorMessage = UsernameMessage)] string username,
+        [FromQuery, Range(2005, 2100)] int? year,
+        CancellationToken cancellationToken) =>
+        await gitHubService.GetUserContributionsAsync(username, year, cancellationToken);
+
     /// <summary>Returns the server's remaining GitHub API quota. Calling this does not consume quota.</summary>
     [HttpGet("rate-limit")]
     [ProducesResponseType(typeof(ApiRateLimit), StatusCodes.Status200OK)]

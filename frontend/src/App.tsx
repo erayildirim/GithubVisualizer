@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { CompareView } from './components/CompareView';
 import { Dashboard } from './components/Dashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -22,6 +22,12 @@ function App() {
     },
     [navigate, remember],
   );
+
+  // Tells tabs, bookmarks and history entries apart.
+  useEffect(() => {
+    const subject = [view.user, view.vs].filter(Boolean).join(' vs ');
+    document.title = subject ? `${subject} · ${t('app.name')}` : t('app.name');
+  }, [view.user, view.vs, t]);
 
   return (
     <div className="flex min-h-svh flex-col">

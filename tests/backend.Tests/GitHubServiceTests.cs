@@ -172,6 +172,25 @@ public class GitHubServiceTests
     }
 
     [Fact]
+    public async Task A_visitor_leaving_does_not_fail_others_waiting_for_the_same_languages()
+    {
+        var gate = new TaskCompletionSource<IReadOnlyList<Repository>>();
+        _client.Repository.GetAllForUser(User, Arg.Any<ApiOptions>()).Returns(gate.Task);
+        GivenRemainingQuota(60);
+        GivenLanguages("api", ("C#", 10));
+        var service = CreateService();
+        using var leaving = new CancellationTokenSource();
+
+        var first = service.GetUserLanguageStatsAsync(User, leaving.Token);
+        var second = service.GetUserLanguageStatsAsync(User);
+        await leaving.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        gate.SetResult(new[] { Repo("api") });
+
+        Assert.Equal(10, (await second).TotalBytes);
+    }
+
+    [Fact]
     public async Task Failures_are_not_cached()
     {
         _client.Repository.GetAllForUser(User, Arg.Any<ApiOptions>())

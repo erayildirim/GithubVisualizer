@@ -48,10 +48,23 @@ export function formatTime(value: string | Date, locale: string): string {
 }
 
 /** Formats a yyyy-MM-dd date without shifting it across time zones. */
-export function formatDay(day: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
-    new Date(`${day}T00:00:00Z`),
-  );
+export function formatDay(day: string, locale: string, withYear = false): string {
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: withYear ? 'numeric' : undefined,
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`));
+}
+
+export function formatMonth(day: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+}
+
+/** The short name of a weekday, counting from Sunday as 0. */
+export function formatWeekday(weekday: number, locale: string): string {
+  // January 1, 2023 was a Sunday.
+  return new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2023, 0, 1 + weekday)));
 }
 
 export function formatRelative(value: string, locale: string, now: Date = new Date()): string {

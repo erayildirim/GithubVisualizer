@@ -74,11 +74,15 @@ builder.Services.AddRateLimiter(options =>
     };
 });
 
-// Only trusted behind the bundled nginx. Otherwise a client could spoof X-Forwarded-For to dodge the limiter.
+// Only trusted behind a proxy. Otherwise a client could spoof X-Forwarded-For to dodge the limiter.
+// ForwardLimit is the number of proxies in front of the API. The bundled nginx is one; a host such as Render has
+// several of its own, and stopping at the last one would count all visitors as a single client. 0 reads the whole chain.
 var behindReverseProxy = builder.Configuration.GetValue("ReverseProxy:Enabled", false);
+var forwardLimit = builder.Configuration.GetValue("ReverseProxy:ForwardLimit", 1);
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = forwardLimit > 0 ? forwardLimit : null;
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
 });

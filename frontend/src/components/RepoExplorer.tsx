@@ -9,6 +9,7 @@ import type { RepositorySummary } from '../services/api';
 import { EmptyState, Panel, WarningNotice } from './ui';
 
 const PAGE_SIZE = 12;
+const VISIBLE_TOPICS = 6;
 const SORTS: RepoSort[] = ['stars', 'forks', 'updated', 'created', 'name'];
 
 const controlClass =
@@ -25,7 +26,7 @@ function downloadCsv(username: string, repositories: RepositorySummary[]) {
   URL.revokeObjectURL(url);
 }
 
-function RepoRow({ repository }: { repository: RepositorySummary }) {
+function RepoRow({ repository, onTopic }: { repository: RepositorySummary; onTopic: (topic: string) => void }) {
   const { t, locale } = useI18n();
   const homepage = safeExternalUrl(repository.homepage);
   const pushed = repository.pushedAt ?? repository.updatedAt;
@@ -76,6 +77,22 @@ function RepoRow({ repository }: { repository: RepositorySummary }) {
       </div>
 
       {repository.description && <p className="mt-1 max-w-4xl text-sm text-pretty break-words text-ink-2">{repository.description}</p>}
+
+      {repository.topics.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {repository.topics.slice(0, VISIBLE_TOPICS).map((topic) => (
+            <button
+              key={topic}
+              type="button"
+              onClick={() => onTopic(topic)}
+              title={t('repos.filterByTopic', { topic })}
+              className="max-w-full truncate rounded-full bg-raised px-2 py-0.5 text-xs text-link transition-colors hover:underline"
+            >
+              {topic}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
         {repository.language && (
@@ -207,7 +224,14 @@ export function RepoExplorer({
       ) : (
         <ul>
           {filtered.slice(0, visible).map((repository) => (
-            <RepoRow key={repository.name} repository={repository} />
+            <RepoRow
+              key={repository.name}
+              repository={repository}
+              onTopic={(topic) => {
+                setSearch(topic);
+                resetPaging();
+              }}
+            />
           ))}
         </ul>
       )}

@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { parseView, viewToSearch } from '../hooks/useUrlState';
 import { messages } from '../i18n/messages';
-import type { LanguageStats, RepositorySummary } from '../services/api';
+import type { ContributionDay, LanguageStats, RepositorySummary } from '../services/api';
 import { formatBytes, formatCompact, formatDay, formatPercent, yearsSince } from './format';
 import { languageColor, NEUTRAL_COLOR } from './languageColors';
 import {
+  calendarCells,
   compareLanguages,
   computeTotals,
+  contributionStats,
   filterRepositories,
   foldLanguages,
   languageRows,
+  monthStarts,
   repositoriesToCsv,
   reposPerYear,
 } from './stats';
@@ -45,6 +48,56 @@ function stats(languages: Record<string, number>): LanguageStats {
     isPartial: false,
   };
 }
+
+/** Consecutive days from a start date, one per count. */
+function days(from: string, counts: number[]): ContributionDay[] {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  return counts.map((count, index) => ({
+    date: new Date(start + index * 86_400_000).toISOString().slice(0, 10),
+    count,
+    level: count > 0 ? 1 : 0,
+  }));
+}
+
+describe('contributionStats', () => {
+  it('finds the longest and current streaks, active days and busiest day', () => {
+    const result = contributionStats(days('2026-01-01', [1, 2, 9, 0, 3, 4]));
+
+    expect(result.longest).toEqual({ days: 3, from: '2026-01-01', to: '2026-01-03' });
+    expect(result.current).toEqual({ days: 2, from: '2026-01-05', to: '2026-01-06' });
+    expect(result.activeDays).toBe(5);
+    expect(result.best).toMatchObject({ date: '2026-01-03', count: 9 });
+  });
+
+  it('keeps the streak alive while today is still empty, but not after a full missed day', () => {
+    expect(contributionStats(days('2026-01-01', [1, 1, 0])).current.days).toBe(2);
+    expect(contributionStats(days('2026-01-01', [1, 1, 0, 0])).current.days).toBe(0);
+  });
+
+  it('handles an account that never contributed and an empty period', () => {
+    expect(contributionStats(days('2026-01-01', [0, 0]))).toMatchObject({ activeDays: 0, best: null });
+    expect(contributionStats([]).longest.days).toBe(0);
+  });
+});
+
+describe('contribution calendar layout', () => {
+  it('starts each column on Sunday, whatever day the period starts on', () => {
+    // January 1, 2026 is a Thursday.
+    const cells = calendarCells(days('2026-01-01', Array(5).fill(1)));
+
+    expect(cells.map(({ week, weekday }) => [week, weekday])).toEqual([[0, 4], [0, 5], [0, 6], [1, 0], [1, 1]]);
+  });
+
+  it('labels every month of a year once', () => {
+    expect(monthStarts(days('2026-01-01', Array(365).fill(0)))).toHaveLength(12);
+  });
+
+  it('skips a label that would touch the next one', () => {
+    const labels = monthStarts(days('2025-12-28', Array(70).fill(0))).map(({ date }) => date);
+
+    expect(labels).toEqual(['2026-01-01', '2026-02-01']);
+  });
+});
 
 describe('safeExternalUrl', () => {
   it.each(['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,x', 'vbscript:x', 'ftp://example.com'])(

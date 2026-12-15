@@ -74,6 +74,22 @@ public sealed class ActivitySummary
     public IReadOnlyList<NamedCount> TopRepositories { get; init; } = [];
 }
 
+/// <summary>One day's contributions. Level is GitHub's own shade for the day, from 0 (none) to 4 (most).</summary>
+public sealed record ContributionDay(DateOnly Date, int Count, int Level);
+
+public sealed class ContributionCalendar
+{
+    /// <summary>The requested calendar year, or null for the last 12 months.</summary>
+    public int? Year { get; init; }
+    public int TotalContributions { get; init; }
+
+    /// <summary>Every day in the period without gaps, oldest first. Days that haven't happened yet are left out.</summary>
+    public IReadOnlyList<ContributionDay> Days { get; init; } = [];
+
+    /// <summary>Years that can be requested for this account, newest first.</summary>
+    public IReadOnlyList<int> Years { get; init; } = [];
+}
+
 public sealed class ApiRateLimit
 {
     public int Limit { get; init; }

@@ -16,7 +16,7 @@
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-<img src="docs/screenshots/dashboard-light.png" alt="Dashboard showing a GitHub profile, headline statistics, language breakdown, repositories created per year and recent activity" width="900">
+<img src="docs/screenshots/dashboard-light.png" alt="Dashboard showing a GitHub profile, headline statistics, a year of contributions, language breakdown and repositories created per year" width="900">
 
 </div>
 
@@ -24,7 +24,8 @@
 
 - **Rich profile view:** avatar, bio, company, location, website, followers and join date.
 - **Accurate language breakdown:** measured in bytes of code across original repositories, using the same colors as GitHub.
-- **Repository explorer:** search by name, description or topic; filter by language; sort by stars, forks, last push, age or name; include or hide forks; export to CSV.
+- **Repository explorer:** search by name, description or topic; filter by language; click a topic to see related repositories; sort by stars, forks, last push, age or name; include or hide forks; export to CSV.
+- **Contribution calendar:** the green squares of a GitHub profile for the last 12 months or any earlier year, with current and longest streaks, active days and the busiest day.
 - **Activity charts:** public events from the last 30 days, by day and by type, plus the most active repositories.
 - **Creation timeline:** original repositories created per year.
 - **User comparison:** two accounts side by side, with the leader marked for every metric and a shared language chart.
@@ -85,7 +86,7 @@ npm run dev
 
 ### Add a GitHub token (optional, recommended)
 
-A token raises the limit from **60 to 5,000 requests per hour**, enough for full language coverage on large accounts. Create a [personal access token](https://github.com/settings/personal-access-tokens); it needs no extra permissions because the app only reads public data.
+A token raises the limit from **60 to 5,000 requests per hour**, enough for full language coverage on all but the largest accounts. It also turns on the **contribution calendar**, which GitHub never serves anonymously. Create a [personal access token](https://github.com/settings/personal-access-tokens); it needs no extra permissions because the app only reads public data.
 
 ```bash
 # Docker: create a .env file, then set GITHUB_TOKEN in it
@@ -100,7 +101,7 @@ The token stays on the server and is never sent to the browser.
 ## Usage
 
 1. **Search:** enter a username, an `@handle` or a pasted profile URL, then press **Analyze**.
-2. **Explore:** hover over charts for exact values, or open **View as table** below a chart.
+2. **Explore:** hover over charts for exact values, or open **View as table** below a chart. Pick a year above the contribution calendar to go back in time.
 3. **Filter repositories:** combine the search box, language and sort menus, and the **Include forks** box. **Export CSV** downloads exactly what's listed.
 4. **Compare:** press the compare button next to **Analyze**, enter a second username, then press **Compare**.
 5. **Share:** copy the address from your browser, or use **Copy link** on a profile.
@@ -157,6 +158,7 @@ The base path is `/api/github`. All endpoints are read-only `GET` requests.
 | `/user/{username}/repos` | Public repositories, including forks (up to 500) |
 | `/user/{username}/languages` | Bytes and percentage per language, with coverage information |
 | `/user/{username}/activity` | Public events from the last 30 days, by day, type and repository |
+| `/user/{username}/contributions` | Daily contributions for the last 12 months, or for one year with `?year=2024` (users only, needs a token) |
 | `/rate-limit` | Remaining GitHub quota (free to call) |
 
 The backend also exposes `GET /health` for service monitoring.
@@ -192,6 +194,7 @@ Errors follow the [RFC 9457 problem details](https://www.rfc-editor.org/rfc/rfc9
 | 404 | `not_found` | The account doesn't exist |
 | 429 | `rate_limited` | GitHub quota exhausted; includes `resetsAt` and a `Retry-After` header |
 | 429 | `too_many_requests` | This client exceeded the server's own limit |
+| 501 | `token_required` | The contribution calendar needs a token on the server |
 | 502 | `invalid_token` | GitHub rejected the configured token |
 | 502 | `upstream_error` | GitHub returned an unexpected response |
 | 503 | `upstream_unreachable` | GitHub couldn't be reached |
@@ -214,6 +217,7 @@ Backend settings live in [`backend/appsettings.json`](backend/appsettings.json).
 | `Cors:AllowedOrigins` | `http://localhost:5173` | Origins allowed if the frontend is hosted separately |
 | `RateLimiting:PermitsPerMinute` | `120` | Requests allowed per client per minute |
 | `ReverseProxy:Enabled` | `false` | Trust forwarded client addresses (only behind a trusted proxy) |
+| `ReverseProxy:ForwardLimit` | `1` | Number of proxies in front of the API; `0` reads the whole chain, for hosts such as Render |
 
 | Frontend or Compose variable | Default | Purpose |
 | --- | --- | --- |
@@ -274,8 +278,8 @@ The free API sleeps after 15 idle minutes, so the first search after a quiet per
 
 These come from what GitHub's API exposes:
 
-- **Public data only.** Private repositories and private contributions never appear.
-- **Activity isn't the contribution graph.** GitHub's events feed covers at most the latest 300 public events from the last 30 days, so totals can be lower than the green squares on a profile.
+- **Public data only.** Private repositories never appear. Private contributions are counted in the calendar only if the account shows them on its profile.
+- **Recent activity and the contribution calendar count different things.** The activity charts use GitHub's events feed, which covers at most the latest 300 public events from the last 30 days, so their totals differ from the calendar's.
 - **Language sizes count bytes, not lines,** and include any code checked into a repository, such as vendored libraries.
 - **Very large accounts are capped** at 500 repositories per lookup to protect the quota. The app shows a notice when this applies.
 
