@@ -1,5 +1,6 @@
 import { AlertCircle, AlertTriangle, RefreshCw } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useServerLacksToken } from '../hooks/useGitHubData';
 import { useI18n } from '../i18n/context';
 import { describeError } from '../lib/errors';
 import { ApiError } from '../services/api';
@@ -47,7 +48,8 @@ interface ErrorNoticeProps {
 
 export function ErrorNotice({ error, username, onRetry }: ErrorNoticeProps) {
   const { t, locale } = useI18n();
-  const [message, ...details] = describeError(error, t, locale, username);
+  const serverLacksToken = useServerLacksToken();
+  const [message, ...details] = describeError(error, t, locale, { username, serverLacksToken });
   // Retrying can't make a nonexistent account appear, and it would spend quota.
   const canRetry = onRetry && !(error instanceof ApiError && ['not_found', 'invalid_username'].includes(error.code));
 

@@ -1,4 +1,4 @@
-import type { LanguageStats, RepositorySummary } from '../services/api';
+import type { ContributionDay, LanguageStats, RepositorySummary } from '../services/api';
 
 export interface RepoTotals {
   stars: number;
@@ -144,6 +144,75 @@ export function leader(first: number, second: number): Leader {
     return 'tie';
   }
   return first > second ? 'first' : 'second';
+}
+
+export interface CalendarCell {
+  day: ContributionDay;
+  week: number;
+  weekday: number;
+}
+
+const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+
+/** Places consecutive days into week columns that start on Sunday. */
+export function calendarCells(days: ContributionDay[]): CalendarCell[] {
+  const offset = days.length > 0 ? weekdayOf(days[0].date) : 0;
+  return days.map((day, index) => ({
+    day,
+    week: Math.floor((index + offset) / 7),
+    weekday: (index + offset) % 7,
+  }));
+}
+
+/** Where each month label goes. A month too close to the next label is skipped, so labels never overlap. */
+export function monthStarts(days: ContributionDay[]): { date: string; week: number }[] {
+  const starts = calendarCells(days)
+    .filter(({ day }, index) => index === 0 || day.date.endsWith('-01'))
+    .map(({ day, week }) => ({ date: day.date, week }));
+  const lastWeek = calendarCells(days).at(-1)?.week ?? 0;
+  return starts.filter(({ week }, index) => (starts[index + 1]?.week ?? lastWeek + 1) - week >= 3);
+}
+
+export interface Streak {
+  days: number;
+  from: string;
+  to: string;
+}
+
+export interface ContributionStats {
+  activeDays: number;
+  longest: Streak;
+  current: Streak;
+  best: ContributionDay | null;
+}
+
+export function contributionStats(days: ContributionDay[]): ContributionStats {
+  const none: Streak = { days: 0, from: '', to: '' };
+  let running = none;
+  let beforeLastDay = none;
+  let longest = none;
+  let best: ContributionDay | null = null;
+
+  days.forEach((day, index) => {
+    if (index === days.length - 1) {
+      beforeLastDay = running;
+    }
+    running = day.count > 0 ? { days: running.days + 1, from: running.from || day.date, to: day.date } : none;
+    if (running.days > longest.days) {
+      longest = running;
+    }
+    if (day.count > (best?.count ?? 0)) {
+      best = day;
+    }
+  });
+
+  return {
+    activeDays: days.filter((day) => day.count > 0).length,
+    longest,
+    // The last day isn't over yet, so having nothing on it doesn't end the streak.
+    current: running.days > 0 ? running : beforeLastDay,
+    best,
+  };
 }
 
 /** A leading =, +, - or @ would run as a formula when the file opens in a spreadsheet. */

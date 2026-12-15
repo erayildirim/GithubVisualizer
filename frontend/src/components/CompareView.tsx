@@ -1,5 +1,5 @@
 import { ChevronUp } from 'lucide-react';
-import { useLanguages, useRepositories, useUserInfo } from '../hooks/useGitHubData';
+import { useContributions, useLanguages, useRepositories, useUserInfo } from '../hooks/useGitHubData';
 import { useI18n } from '../i18n/context';
 import { formatDate, formatNumber, formatPercent } from '../lib/format';
 import { compareLanguages, computeTotals, leader, type Leader } from '../lib/stats';
@@ -10,6 +10,8 @@ import { EmptyState, ErrorNotice, Panel, Skeleton, WarningNotice } from './ui';
 interface Side {
   profile: GitHubUserInfo;
   repositories: RepositorySummary[];
+  /** Over the last 12 months. Undefined for organizations and when the server has no token. */
+  contributions?: number;
 }
 
 function MetricCell({ value, leading, label }: { value: string; leading: boolean; label: string }) {
@@ -31,6 +33,9 @@ function MetricsTable({ first, second }: { first: Side; second: Side }) {
 
   const metrics: { label: string; first: number; second: number }[] = [
     { label: t('profile.followers'), first: first.profile.followers, second: second.profile.followers },
+    ...(first.contributions !== undefined && second.contributions !== undefined
+      ? [{ label: t('compare.contributions'), first: first.contributions, second: second.contributions }]
+      : []),
     { label: t('kpi.stars'), first: a.stars, second: b.stars },
     { label: t('kpi.forks'), first: a.forks, second: b.forks },
     { label: t('kpi.original'), first: a.original, second: b.original },
@@ -158,6 +163,9 @@ export function CompareView({ first, second }: { first: string; second: string }
   const secondRepositories = useRepositories(second);
   const firstLanguages = useLanguages(first);
   const secondLanguages = useLanguages(second);
+  const bothUsers = firstProfile.data?.accountType === 'User' && secondProfile.data?.accountType === 'User';
+  const firstContributions = useContributions(first, null, bothUsers);
+  const secondContributions = useContributions(second, null, bothUsers);
   const { t } = useI18n();
 
   const profiles = [
@@ -185,8 +193,16 @@ export function CompareView({ first, second }: { first: string; second: string }
 
       {firstProfile.isSuccess && secondProfile.isSuccess && firstRepositories.isSuccess && secondRepositories.isSuccess ? (
         <MetricsTable
-          first={{ profile: firstProfile.data, repositories: firstRepositories.data }}
-          second={{ profile: secondProfile.data, repositories: secondRepositories.data }}
+          first={{
+            profile: firstProfile.data,
+            repositories: firstRepositories.data,
+            contributions: firstContributions.data?.totalContributions,
+          }}
+          second={{
+            profile: secondProfile.data,
+            repositories: secondRepositories.data,
+            contributions: secondContributions.data?.totalContributions,
+          }}
         />
       ) : (
         (firstRepositories.isPending || secondRepositories.isPending) && (

@@ -25,7 +25,8 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problemDetails, I
 
         var failure = Describe(exception);
 
-        if (failure.Status >= StatusCodes.Status500InternalServerError)
+        // A missing token is a setup choice that Program already warns about once, not a failure.
+        if (failure.Status >= StatusCodes.Status500InternalServerError && exception is not GitHubTokenRequiredException)
         {
             logger.LogError(exception, "Request {Path} failed with {Code}", context.Request.Path, failure.Code);
         }
@@ -61,6 +62,8 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problemDetails, I
         SecondaryRateLimitExceededException or AbuseException =>
             new(StatusCodes.Status429TooManyRequests, "rate_limited", "GitHub asked this server to slow down."),
 
+        GitHubTokenRequiredException =>
+            new(StatusCodes.Status501NotImplemented, "token_required", "This data needs a GitHub token on the server."),
         AuthorizationException =>
             new(StatusCodes.Status502BadGateway, "invalid_token", "GitHub rejected the token configured on the server."),
         ForbiddenException =>

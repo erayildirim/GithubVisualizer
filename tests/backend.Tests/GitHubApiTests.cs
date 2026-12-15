@@ -134,6 +134,78 @@ public class GitHubApiTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Fact]
+    public async Task Contributions_accept_a_year_and_default_to_the_last_12_months()
+    {
+        _service.GetUserContributionsAsync("octocat", Arg.Any<int?>(), Arg.Any<CancellationToken>())
+            .Returns(call => new ContributionCalendar
+            {
+                Year = call.ArgAt<int?>(1),
+                Days = [new ContributionDay(new DateOnly(2024, 1, 1), 5, 2)],
+            });
+
+        var recent = await _http.GetFromJsonAsync<JsonElement>("/api/github/user/octocat/contributions");
+        var year = await _http.GetFromJsonAsync<JsonElement>("/api/github/user/octocat/contributions?year=2024");
+
+        Assert.Equal(JsonValueKind.Null, recent.GetProperty("year").ValueKind);
+        Assert.Equal(2024, year.GetProperty("year").GetInt32());
+        Assert.Equal("2024-01-01", year.GetProperty("days")[0].GetProperty("date").GetString());
+    }
+
+    [Theory]
+    [InlineData("1999")]
+    [InlineData("99999")]
+    [InlineData("abc")]
+    public async Task Impossible_contribution_years_are_rejected_without_calling_github(string year)
+    {
+        var response = await _http.GetAsync($"/api/github/user/octocat/contributions?year={year}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await _service.DidNotReceiveWithAnyArgs().GetUserContributionsAsync(default!);
+    }
+
+    [Fact]
+    public async Task Contributions_without_a_server_token_explain_what_is_missing()
+    {
+        _service.GetUserContributionsAsync("octocat", null, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new GitHubTokenRequiredException());
+
+        var response = await _http.GetAsync("/api/github/user/octocat/contributions");
+
+        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
+        Assert.Equal("token_required", (await ReadProblem(response)).GetProperty("code").GetString());
+    }
+
+    [Theory]
+    [InlineData("0", HttpStatusCode.OK)] // Reads the whole chain, so each visitor has their own allowance.
+    [InlineData("1", HttpStatusCode.TooManyRequests)] // Stops at the shared proxy, so visitors are lumped together.
+    public async Task Visitors_behind_several_proxies_are_told_apart_only_when_the_whole_chain_is_read(
+        string forwardLimit, HttpStatusCode secondVisitor)
+    {
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.UseSetting("RateLimiting:PermitsPerMinute", "2");
+            host.UseSetting("ReverseProxy:Enabled", "true");
+            host.UseSetting("ReverseProxy:ForwardLimit", forwardLimit);
+            host.ConfigureTestServices(services => services.AddSingleton(_service));
+        });
+        var http = factory.CreateClient();
+
+        async Task<HttpStatusCode> RequestFrom(string visitor)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "/api/github/rate-limit");
+            request.Headers.Add("X-Forwarded-For", $"{visitor}, 172.70.1.1, 10.0.0.1");
+            return (await http.SendAsync(request)).StatusCode;
+        }
+
+        _service.GetRateLimitAsync(Arg.Any<CancellationToken>()).Returns(new ApiRateLimit());
+        await RequestFrom("203.0.113.1");
+        await RequestFrom("203.0.113.1");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, await RequestFrom("203.0.113.1"));
+        Assert.Equal(secondVisitor, await RequestFrom("203.0.113.2"));
+    }
+
+    [Fact]
     public async Task Health_endpoint_responds_and_the_template_endpoint_is_gone()
     {
         Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/health")).StatusCode);

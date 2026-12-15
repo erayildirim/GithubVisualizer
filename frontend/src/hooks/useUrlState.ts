@@ -16,7 +16,9 @@ export function parseView(search: string): View {
   const params = new URLSearchParams(search);
   const user = params.get('user')?.trim() || null;
   const vs = params.get('vs')?.trim() || null;
-  return user ? { user, vs } : { user: vs, vs: null };
+  // Comparing an account with itself says nothing, so such a link just opens the profile.
+  const same = user?.toLowerCase() === vs?.toLowerCase();
+  return user ? { user, vs: same ? null : vs } : { user: vs, vs: null };
 }
 
 export function viewToSearch({ user, vs }: View): string {

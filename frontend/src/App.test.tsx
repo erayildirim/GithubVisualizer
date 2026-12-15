@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { I18nProvider } from './i18n/I18nProvider';
 import { createQueryClient } from './lib/queryClient';
-import { ApiError, githubApi, type GitHubUserInfo, type RepositorySummary } from './services/api';
+import { ApiError, githubApi, type ContributionCalendar, type GitHubUserInfo, type RepositorySummary } from './services/api';
 
 // Recharts measures real layout, which jsdom doesn't have. Chart geometry is checked in the running app.
 vi.mock('recharts', async (original) => {
@@ -44,6 +44,18 @@ const repository = (overrides: Partial<RepositorySummary>): RepositorySummary =>
   ...overrides,
 });
 
+const contributions = (overrides: Partial<ContributionCalendar> = {}): ContributionCalendar => ({
+  year: null,
+  totalContributions: 1234,
+  days: [
+    { date: '2026-11-03', count: 4, level: 2 },
+    { date: '2026-11-04', count: 9, level: 4 },
+    { date: '2026-11-05', count: 0, level: 0 },
+  ],
+  years: [2026, 2025],
+  ...overrides,
+});
+
 function renderApp(url = '/') {
   window.history.pushState(null, '', url);
   return render(
@@ -75,6 +87,7 @@ beforeEach(() => {
     repositoriesEligible: 2,
     isPartial: false,
   });
+  vi.spyOn(githubApi, 'getUserContributions').mockImplementation(async (_username, year) => contributions({ year }));
   vi.spyOn(githubApi, 'getUserActivity').mockResolvedValue({
     totalEvents: 3,
     from: '2026-10-07',
@@ -187,6 +200,86 @@ describe('dashboard', () => {
     renderApp('/?user=octocat');
 
     expect(await screen.findByText(/Based on 30 of 120 repositories/)).toBeInTheDocument();
+    expect(await screen.findByText(/Add a GitHub token on the server/)).toBeInTheDocument();
+  });
+
+  it('does not suggest adding a token to a server that has one', async () => {
+    vi.mocked(githubApi.getRateLimit).mockResolvedValue({
+      limit: 5000,
+      remaining: 4000,
+      resetsAt: '2030-01-01T00:00:00Z',
+      authenticated: true,
+    });
+    vi.mocked(githubApi.getUserLanguageStats).mockResolvedValue({
+      languages: { Go: { bytes: 1, percentage: 100 } },
+      totalBytes: 1,
+      repositoriesAnalyzed: 100,
+      repositoriesEligible: 185,
+      isPartial: true,
+    });
+    renderApp('/?user=octocat');
+
+    expect(await screen.findByText(/Based on 100 of 185 repositories/)).toBeInTheDocument();
+    expect(await screen.findByText(/4000\/5000/)).toBeInTheDocument();
+    expect(screen.queryByText(/Add a GitHub token/)).not.toBeInTheDocument();
+  });
+
+  it('filters repositories by a clicked topic', async () => {
+    vi.mocked(githubApi.getUserRepositories).mockResolvedValue([
+      repository({ name: 'tagged', topics: ['compiler'] }),
+      repository({ name: 'untagged' }),
+    ]);
+    renderApp('/?user=octocat');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'compiler' }));
+
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'untagged' })).not.toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'tagged' })).toBeInTheDocument();
+    expect(screen.getByRole('searchbox')).toHaveValue('compiler');
+  });
+
+  it('names the account in the page title', async () => {
+    renderApp('/?user=octocat');
+    await waitFor(() => expect(document.title).toBe('octocat · GitHub Visualizer'));
+  });
+});
+
+describe('contributions', () => {
+  it('shows the calendar with streaks, and a tooltip for each day', async () => {
+    renderApp('/?user=octocat');
+
+    expect(await screen.findByText('1,234 contributions in the last 12 months')).toBeInTheDocument();
+    expect(within(screen.getByText('Current streak').parentElement!).getByText('2 days')).toBeInTheDocument();
+    expect(within(screen.getByText('Busiest day').parentElement!).getByText('Nov 4, 2026')).toBeInTheDocument();
+
+    await userEvent.hover(document.querySelector('rect[data-level="4"]')!);
+    expect(screen.getByTestId('heatmap-tooltip')).toHaveTextContent('9 contributionsNov 4, 2026');
+  });
+
+  it('loads another year, which has no current streak', async () => {
+    renderApp('/?user=octocat');
+
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Period' }), '2025');
+
+    expect(await screen.findByText('1,234 contributions in 2025')).toBeInTheDocument();
+    expect(githubApi.getUserContributions).toHaveBeenLastCalledWith('octocat', 2025, expect.anything());
+    expect(screen.queryByText('Current streak')).not.toBeInTheDocument();
+  });
+
+  it('explains a missing token calmly instead of showing an error', async () => {
+    vi.mocked(githubApi.getUserContributions).mockRejectedValue(new ApiError('token_required', 501));
+    renderApp('/?user=octocat');
+
+    expect(await screen.findByText(/only shares the contribution calendar with servers that have a token/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('is not requested for organizations, which have none', async () => {
+    vi.mocked(githubApi.getUserInfo).mockResolvedValue({ ...user, accountType: 'Organization' });
+    renderApp('/?user=octocat');
+
+    expect(await screen.findByRole('link', { name: 'hello-world' })).toBeInTheDocument();
+    expect(githubApi.getUserContributions).not.toHaveBeenCalled();
   });
 });
 
@@ -241,6 +334,14 @@ describe('comparison', () => {
     expect(within(firstCell).queryByLabelText('Leads')).toBeNull();
     expect(within(secondCell).getByLabelText('Leads')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Language share' })).toBeInTheDocument();
+    expect(await screen.findByRole('rowheader', { name: 'Contributions, last 12 months' })).toBeInTheDocument();
+  });
+
+  it('opens the profile when a link compares an account with itself', async () => {
+    renderApp('/?user=octocat&vs=OCTOCAT');
+
+    expect(await screen.findByText('Stars earned')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Comparison' })).not.toBeInTheDocument();
   });
 });
 

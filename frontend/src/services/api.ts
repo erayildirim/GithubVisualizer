@@ -63,6 +63,20 @@ export interface ActivitySummary {
   topRepositories: NamedCount[];
 }
 
+export interface ContributionDay {
+  date: string;
+  count: number;
+  level: number;
+}
+
+export interface ContributionCalendar {
+  /** Null for the last 12 months. */
+  year: number | null;
+  totalContributions: number;
+  days: ContributionDay[];
+  years: number[];
+}
+
 export interface ApiRateLimit {
   limit: number;
   remaining: number;
@@ -76,6 +90,7 @@ export type ApiErrorCode =
   | 'rate_limited'
   | 'too_many_requests'
   | 'invalid_token'
+  | 'token_required'
   | 'upstream_timeout'
   | 'upstream_unreachable'
   | 'upstream_error'
@@ -102,6 +117,7 @@ const KNOWN_CODES: ApiErrorCode[] = [
   'rate_limited',
   'too_many_requests',
   'invalid_token',
+  'token_required',
   'upstream_timeout',
   'upstream_unreachable',
   'upstream_error',
@@ -163,5 +179,7 @@ export const githubApi = {
     get<LanguageStats>(`${userPath(username)}/languages`, signal),
   getUserActivity: (username: string, signal?: AbortSignal) =>
     get<ActivitySummary>(`${userPath(username)}/activity`, signal),
+  getUserContributions: (username: string, year: number | null, signal?: AbortSignal) =>
+    get<ContributionCalendar>(`${userPath(username)}/contributions${year === null ? '' : `?year=${year}`}`, signal),
   getRateLimit: (signal?: AbortSignal) => get<ApiRateLimit>('/github/rate-limit', signal),
 };
